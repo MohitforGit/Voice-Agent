@@ -9,7 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Save, Mic, Phone, Clock, FileText } from "lucide-react";
-import { motion } from "framer-motion";
+import { VoiceTestModal } from "@/components/voice-test-modal";
 
 export default function AgentDetail() {
   const { id } = useParams<{ id: string }>();
@@ -18,8 +18,8 @@ export default function AgentDetail() {
   
   const [formData, setFormData] = useState(agent || null);
   const [isDirty, setIsDirty] = useState(false);
+  const [isTestOpen, setIsTestOpen] = useState(false);
 
-  // Initialize form data once agent loads
   if (agent && !formData) {
     setFormData(agent);
   }
@@ -50,7 +50,7 @@ export default function AgentDetail() {
           <p className="text-muted-foreground mt-1">{formData.role} • {formData.language}</p>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" className="gap-2">
+          <Button variant="outline" className="gap-2" onClick={() => setIsTestOpen(true)}>
             <Mic className="w-4 h-4" />
             Test Call
           </Button>
@@ -167,6 +167,12 @@ export default function AgentDetail() {
           </Card>
         </TabsContent>
       </Tabs>
+
+      <VoiceTestModal
+        open={isTestOpen}
+        onOpenChange={setIsTestOpen}
+        initialAgent={formData}
+      />
     </div>
   );
 }

@@ -1,18 +1,15 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { Link, useLocation } from "wouter";
 import { 
   LayoutDashboard, Users, Megaphone, Phone, PhoneCall, 
-  BookOpen, BarChart3, Settings, Bell, Search, Moon, Sun, 
-  Mic, X, Loader2
+  BookOpen, BarChart3, Settings, Bell, Search, Moon, Sun, Mic
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
-import { motion, AnimatePresence } from "framer-motion";
+import { VoiceTestModal } from "@/components/voice-test-modal";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [location, setLocation] = useLocation();
@@ -122,8 +119,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </ScrollArea>
       </main>
 
-      {/* Test Call Modal */}
-      <TestCallModal open={isTestCallOpen} onOpenChange={setIsTestCallOpen} />
+      {/* Voice Test Modal */}
+      <VoiceTestModal open={isTestCallOpen} onOpenChange={setIsTestCallOpen} />
       
       {/* Command Palette */}
       <CommandDialog open={isCmdkOpen} onOpenChange={setIsCmdkOpen}>
@@ -146,116 +143,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </CommandGroup>
         </CommandList>
       </CommandDialog>
-    </div>
-  );
-}
-
-function TestCallModal({ open, onOpenChange }: { open: boolean, onOpenChange: (open: boolean) => void }) {
-  const [callState, setCallState] = useState<"idle" | "calling" | "connected">("idle");
-  const [messages, setMessages] = useState<{role: "agent" | "user", text: string}[]>([]);
-
-  useEffect(() => {
-    if (!open) {
-      setCallState("idle");
-      setMessages([]);
-    }
-  }, [open]);
-
-  const startCall = () => {
-    setCallState("calling");
-    setTimeout(() => {
-      setCallState("connected");
-      setMessages([{ role: "agent", text: "Hi there! I'm your AI assistant. How can I help you today?" }]);
-    }, 1500);
-  };
-
-  const endCall = () => {
-    setCallState("idle");
-    setMessages([]);
-    onOpenChange(false);
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Test your agents</DialogTitle>
-        </DialogHeader>
-        
-        <div className="flex flex-col items-center justify-center py-8">
-          {callState === "idle" ? (
-            <div className="text-center space-y-6">
-              <div className="w-24 h-24 bg-primary/10 rounded-full flex items-center justify-center mx-auto">
-                <Mic className="w-10 h-10 text-primary" />
-              </div>
-              <div className="space-y-2">
-                <h3 className="text-lg font-medium">Ready to test?</h3>
-                <p className="text-sm text-muted-foreground max-w-[250px] mx-auto">
-                  Experience your agent's voice and behavior exactly as your customers will.
-                </p>
-              </div>
-              <Button onClick={startCall} size="lg" className="rounded-full px-8">
-                Start Call
-              </Button>
-            </div>
-          ) : callState === "calling" ? (
-            <div className="text-center space-y-6">
-              <div className="w-24 h-24 bg-primary/20 rounded-full flex items-center justify-center mx-auto animate-pulse">
-                <Phone className="w-10 h-10 text-primary animate-bounce" />
-              </div>
-              <h3 className="text-lg font-medium">Connecting...</h3>
-              <Button variant="destructive" onClick={endCall} size="lg" className="rounded-full px-8">
-                Cancel
-              </Button>
-            </div>
-          ) : (
-            <div className="w-full space-y-6">
-              <div className="flex justify-center">
-                <Waveform active />
-              </div>
-              
-              <div className="bg-muted/30 rounded-lg p-4 h-64 overflow-y-auto space-y-4">
-                {messages.map((msg, i) => (
-                  <div key={i} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
-                    <div className={`max-w-[80%] rounded-2xl px-4 py-2 text-sm ${msg.role === "user" ? "bg-primary text-primary-foreground" : "bg-card border shadow-sm"}`}>
-                      {msg.text}
-                    </div>
-                  </div>
-                ))}
-              </div>
-              
-              <div className="flex justify-center gap-4">
-                <Button variant="outline" size="icon" className="rounded-full h-12 w-12">
-                  <Mic className="h-5 w-5" />
-                </Button>
-                <Button variant="destructive" size="icon" onClick={endCall} className="rounded-full h-12 w-12">
-                  <Phone className="h-5 w-5 rotate-[135deg]" />
-                </Button>
-              </div>
-            </div>
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function Waveform({ active }: { active: boolean }) {
-  return (
-    <div className="flex items-center justify-center gap-1 h-12">
-      {[...Array(5)].map((_, i) => (
-        <motion.div
-          key={i}
-          className="w-1.5 bg-primary rounded-full"
-          animate={active ? { height: ["12px", "40px", "12px"] } : { height: "12px" }}
-          transition={{
-            duration: 1,
-            repeat: Infinity,
-            delay: i * 0.1,
-            ease: "easeInOut"
-          }}
-        />
-      ))}
     </div>
   );
 }
