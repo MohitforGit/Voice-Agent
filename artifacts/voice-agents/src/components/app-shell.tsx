@@ -48,7 +48,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="bg-primary/10 p-1.5 rounded-md">
               <Mic className="w-5 h-5" />
             </div>
-            <span>VocalHQ</span>
+            <span>BSE Star MF</span>
           </Link>
         </div>
         
@@ -80,7 +80,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </aside>
-
       {/* Main Content */}
       <main className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Topbar */}
@@ -118,10 +117,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </ScrollArea>
       </main>
-
       {/* Voice Test Modal */}
       <VoiceTestModal open={isTestCallOpen} onOpenChange={setIsTestCallOpen} />
-      
       {/* Command Palette */}
       <CommandDialog open={isCmdkOpen} onOpenChange={setIsCmdkOpen}>
         <CommandInput placeholder="Type a command or search..." />
