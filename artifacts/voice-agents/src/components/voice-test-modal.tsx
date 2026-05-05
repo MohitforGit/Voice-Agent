@@ -64,6 +64,12 @@ export function VoiceTestModal({ open, onOpenChange, initialAgent }: VoiceTestMo
   }, [open]);
 
   useEffect(() => {
+    if (open && initialAgent && callState === "idle") {
+      void startCall();
+    }
+  }, [open, initialAgent, callState]);
+
+  useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
@@ -263,14 +269,16 @@ export function VoiceTestModal({ open, onOpenChange, initialAgent }: VoiceTestMo
 
             {error && <p className="text-sm text-destructive text-center">{error}</p>}
 
-            <Button
-              onClick={startCall}
-              size="lg"
-              className="rounded-full px-8"
-              disabled={!selectedAgent}
-            >
-              Start Call
-            </Button>
+            {!initialAgent && (
+              <Button
+                onClick={startCall}
+                size="lg"
+                className="rounded-full px-8"
+                disabled={!selectedAgent}
+              >
+                Start Call
+              </Button>
+            )}
           </div>
         ) : callState === "connecting" ? (
           <div className="flex flex-col items-center gap-6 py-10">
