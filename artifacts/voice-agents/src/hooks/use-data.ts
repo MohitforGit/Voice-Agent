@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getStorageData, setStorageData } from '@/lib/storage';
-import { Agent, Voice, Campaign, Call, PhoneNumber, KnowledgeCollection } from '@/types';
+import { Agent, Voice, Campaign, Call, PhoneNumber } from '@/types';
 import { toast } from 'sonner';
 
 export const useVoices = () => {
@@ -55,7 +55,6 @@ export const useUpdateAgent = () => {
       const agents = getStorageData('agents');
       const index = agents.findIndex((a) => a.id === id);
       if (index === -1) throw new Error('Agent not found');
-      
       const updatedAgent = { ...agents[index], ...data };
       agents[index] = updatedAgent;
       setStorageData('agents', agents);
@@ -129,7 +128,6 @@ export const useUpdateCampaign = () => {
       const campaigns = getStorageData('campaigns');
       const index = campaigns.findIndex((c) => c.id === id);
       if (index === -1) throw new Error('Campaign not found');
-      
       const updatedCampaign = { ...campaigns[index], ...data };
       campaigns[index] = updatedCampaign;
       setStorageData('campaigns', campaigns);
@@ -170,9 +168,108 @@ export const usePhoneNumbers = () => {
   });
 };
 
-export const useKnowledge = () => {
-  return useQuery({
-    queryKey: ['knowledge'],
-    queryFn: () => getStorageData('knowledge'),
+// ─── Knowledge (real API) ────────────────────────────────────────────────────
+
+export interface KnowledgeDocument {
+  id: number;
+  collectionId: number;
+  title: string;
+  createdAt: string;
+}
+
+export interface KnowledgeCollectionApi {
+  id: number;
+  name: string;
+  description: string;
+  createdAt: string;
+  documentCount: number;
+  documents: KnowledgeDocument[];
+}
+
+async function apiFetch<T>(path: string, opts?: RequestInit): Promise<T> {
+  const res = await fetch(`/api${path}`, {
+    headers: { 'Content-Type': 'application/json', ...opts?.headers },
+    ...opts,
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(text || `Request failed (${res.status})`);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const useKnowledgeCollections = () => {
+  return useQuery<KnowledgeCollectionApi[]>({
+    queryKey: ['knowledge-collections'],
+    queryFn: () => apiFetch('/knowledge/collections'),
   });
 };
+
+export const useCreateKnowledgeCollection = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data: { name: string; description: string }) =>
+      apiFetch<KnowledgeCollectionApi>('/knowledge/collections', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['knowledge-collections'] });
+      toast.success('Collection created');
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+};
+
+export const useDeleteKnowledgeCollection = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) =>
+      apiFetch(`/knowledge/collections/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['knowledge-collections'] });
+      toast.success('Collection deleted');
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+};
+
+export const useUploadDocument = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      collectionId,
+      title,
+      content,
+    }: {
+      collectionId: number;
+      title: string;
+      content: string;
+    }) =>
+      apiFetch(`/knowledge/collections/${collectionId}/documents`, {
+        method: 'POST',
+        body: JSON.stringify({ title, content }),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['knowledge-collections'] });
+      toast.success('Document added and indexed');
+    },
+    onError: (e: Error) => toast.error(`Upload failed: ${e.message}`),
+  });
+};
+
+export const useDeleteDocument = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) =>
+      apiFetch(`/knowledge/documents/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['knowledge-collections'] });
+      toast.success('Document deleted');
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+};
+
+// Keep legacy hook so old imports don't break
+export const useKnowledge = useKnowledgeCollections;

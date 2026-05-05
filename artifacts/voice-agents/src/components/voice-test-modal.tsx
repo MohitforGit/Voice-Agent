@@ -3,6 +3,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Badge } from "@/components/ui/badge";
 import { Mic, MicOff, Phone, Loader2 } from "lucide-react";
 import { motion } from "framer-motion";
 import { useVoiceRecorder, useAudioPlayback } from "@workspace/integrations-openai-ai-react";
@@ -10,6 +11,16 @@ import { useAgents } from "@/hooks/use-data";
 import type { Agent } from "@/types";
 
 const WORKLET_PATH = import.meta.env.BASE_URL + "audio-playback-worklet.js";
+
+const LANGUAGE_FLAGS: Record<string, string> = {
+  English: "🇺🇸",
+  Hindi: "🇮🇳",
+  Telugu: "🇮🇳",
+  Marathi: "🇮🇳",
+  Spanish: "🇪🇸",
+  French: "🇫🇷",
+  German: "🇩🇪",
+};
 
 interface Message {
   role: "agent" | "user";
@@ -36,7 +47,7 @@ export function VoiceTestModal({ open, onOpenChange, initialAgent }: VoiceTestMo
   const playback = useAudioPlayback(WORKLET_PATH);
 
   const selectedAgent: Agent | undefined =
-    initialAgent ?? (agents as Agent[]).find((a) => a.id === selectedAgentId);
+    initialAgent ?? (agents as Agent[]).find((a: Agent) => a.id === selectedAgentId);
 
   useEffect(() => {
     if (initialAgent) setSelectedAgentId(initialAgent.id);
@@ -66,7 +77,7 @@ export function VoiceTestModal({ open, onOpenChange, initialAgent }: VoiceTestMo
       const res = await fetch(`/api/voice-agents/${selectedAgent.id}/conversations`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: `Test call – ${selectedAgent.name}`, agentName: selectedAgent.name }),
+        body: JSON.stringify({ title: `Test – ${selectedAgent.name}`, agentName: selectedAgent.name }),
       });
       if (!res.ok) throw new Error("Failed to start conversation");
       const data = await res.json();
@@ -76,7 +87,7 @@ export function VoiceTestModal({ open, onOpenChange, initialAgent }: VoiceTestMo
       if (selectedAgent.greeting) {
         setMessages([{ role: "agent", text: selectedAgent.greeting }]);
       }
-    } catch (err) {
+    } catch {
       setError("Could not connect. Please try again.");
       setCallState("idle");
     }
@@ -90,96 +101,104 @@ export function VoiceTestModal({ open, onOpenChange, initialAgent }: VoiceTestMo
     onOpenChange(false);
   };
 
-  const sendVoiceMessage = useCallback(async (audioBlob: Blob) => {
-    if (!selectedAgent || conversationIdRef.current === null) return;
-    setCallState("processing");
-    setError(null);
+  const sendVoiceMessage = useCallback(
+    async (audioBlob: Blob) => {
+      if (!selectedAgent || conversationIdRef.current === null) return;
+      setCallState("processing");
+      setError(null);
 
-    const base64Audio = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const result = reader.result as string;
-        resolve(result.slice(result.indexOf(",") + 1));
-      };
-      reader.onerror = reject;
-      reader.readAsDataURL(audioBlob);
-    });
+      const base64Audio = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const result = reader.result as string;
+          resolve(result.slice(result.indexOf(",") + 1));
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(audioBlob);
+      });
 
-    const abortController = new AbortController();
-    abortRef.current = abortController;
+      const abortController = new AbortController();
+      abortRef.current = abortController;
+      playback.clear();
 
-    playback.clear();
-    let assistantTranscript = "";
-
-    try {
-      const res = await fetch(
-        `/api/voice-agents/${selectedAgent.id}/conversations/${conversationIdRef.current}/voice-messages`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-          body: JSON.stringify({
-            audio: base64Audio,
-            systemPrompt: selectedAgent.prompt,
-            agentName: selectedAgent.name,
-            greeting: selectedAgent.greeting,
-            voiceId: selectedAgent.voiceId,
-          }),
-          signal: abortController.signal,
-        }
-      );
-
-      if (!res.ok) {
-        const text = await res.text().catch(() => "");
-        throw new Error(text || `Request failed (${res.status})`);
-      }
-
-      const reader = res.body!.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
+      let assistantTranscript = "";
+      const knowledgeCollectionIds = (selectedAgent.knowledgeIds || [])
+        .map((id) => parseInt(id, 10))
+        .filter((n) => !isNaN(n));
 
       try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const parts = buffer.split(/\r?\n\r?\n/);
-          buffer = parts.pop() ?? "";
-          for (const part of parts) {
-            const dataLine = part.split(/\r?\n/).find((l) => l.startsWith("data:"));
-            if (!dataLine) continue;
-            const raw = dataLine.slice(5).trim();
-            try {
-              const event = JSON.parse(raw);
-              if (event.done) {
-                playback.signalComplete();
-              } else if (event.type === "transcript") {
-                assistantTranscript += event.data;
-              } else if (event.type === "audio") {
-                playback.pushAudio(event.data);
-              } else if (event.type === "error") {
-                throw new Error(event.error);
+        const res = await fetch(
+          `/api/voice-agents/${selectedAgent.id}/conversations/${conversationIdRef.current}/voice-messages`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+            body: JSON.stringify({
+              audio: base64Audio,
+              systemPrompt: selectedAgent.prompt,
+              agentName: selectedAgent.name,
+              greeting: selectedAgent.greeting,
+              voiceId: selectedAgent.voiceId,
+              language: selectedAgent.language,
+              knowledgeCollectionIds,
+            }),
+            signal: abortController.signal,
+          }
+        );
+
+        if (!res.ok) {
+          const text = await res.text().catch(() => "");
+          throw new Error(text || `Request failed (${res.status})`);
+        }
+
+        const reader = res.body!.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const parts = buffer.split(/\r?\n\r?\n/);
+            buffer = parts.pop() ?? "";
+            for (const part of parts) {
+              const dataLine = part.split(/\r?\n/).find((l) => l.startsWith("data:"));
+              if (!dataLine) continue;
+              const raw = dataLine.slice(5).trim();
+              try {
+                const event = JSON.parse(raw);
+                if (event.done) {
+                  playback.signalComplete();
+                } else if (event.type === "transcript") {
+                  assistantTranscript += event.data;
+                } else if (event.type === "audio") {
+                  playback.pushAudio(event.data);
+                } else if (event.type === "error") {
+                  throw new Error(event.error);
+                }
+              } catch {
+                // skip malformed
               }
-            } catch {
-              // skip malformed events
             }
           }
+        } finally {
+          reader.releaseLock();
         }
-      } finally {
-        reader.releaseLock();
-      }
 
-      if (assistantTranscript) {
-        setMessages((prev) => [...prev, { role: "agent", text: assistantTranscript }]);
+        if (assistantTranscript) {
+          setMessages((prev) => [...prev, { role: "agent", text: assistantTranscript }]);
+        }
+      } catch (err: unknown) {
+        if (err instanceof Error && err.name === "AbortError") return;
+        setError("Something went wrong. Please try again.");
+      } finally {
+        if (!abortController.signal.aborted) {
+          setCallState("connected");
+        }
       }
-    } catch (err: unknown) {
-      if (err instanceof Error && err.name === "AbortError") return;
-      setError("Something went wrong. Please try again.");
-    } finally {
-      if (!abortController.signal.aborted) {
-        setCallState("connected");
-      }
-    }
-  }, [selectedAgent, playback]);
+    },
+    [selectedAgent, playback]
+  );
 
   const handleMicPress = async () => {
     if (recordingState === "recording") {
@@ -213,7 +232,7 @@ export function VoiceTestModal({ open, onOpenChange, initialAgent }: VoiceTestMo
                     <SelectValue placeholder="Choose an agent..." />
                   </SelectTrigger>
                   <SelectContent>
-                    {(agents as Agent[]).map((a) => (
+                    {(agents as Agent[]).map((a: Agent) => (
                       <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>
                     ))}
                   </SelectContent>
@@ -228,7 +247,17 @@ export function VoiceTestModal({ open, onOpenChange, initialAgent }: VoiceTestMo
             {selectedAgent && (
               <div className="text-center space-y-1">
                 <p className="font-medium">{selectedAgent.name}</p>
-                <p className="text-xs text-muted-foreground">{selectedAgent.role}</p>
+                <div className="flex items-center justify-center gap-2">
+                  <p className="text-xs text-muted-foreground">{selectedAgent.role}</p>
+                  {selectedAgent.language && (
+                    <Badge variant="secondary" className="text-xs">
+                      {LANGUAGE_FLAGS[selectedAgent.language] ?? ""} {selectedAgent.language}
+                    </Badge>
+                  )}
+                </div>
+                {selectedAgent.knowledgeIds && selectedAgent.knowledgeIds.length > 0 && (
+                  <p className="text-xs text-primary">{selectedAgent.knowledgeIds.length} knowledge collection{selectedAgent.knowledgeIds.length !== 1 ? "s" : ""} active</p>
+                )}
               </div>
             )}
 
@@ -255,8 +284,13 @@ export function VoiceTestModal({ open, onOpenChange, initialAgent }: VoiceTestMo
           </div>
         ) : (
           <div className="flex flex-col gap-4">
-            <div className="flex items-center justify-center">
+            <div className="flex items-center justify-between">
               <Waveform active={isRecording || isProcessing} />
+              {selectedAgent && (
+                <Badge variant="outline" className="text-xs gap-1">
+                  {LANGUAGE_FLAGS[selectedAgent.language ?? ""] ?? ""} {selectedAgent.language ?? "English"}
+                </Badge>
+              )}
             </div>
 
             <ScrollArea className="h-56 rounded-lg border bg-muted/20 p-3" ref={scrollRef}>
@@ -294,7 +328,7 @@ export function VoiceTestModal({ open, onOpenChange, initialAgent }: VoiceTestMo
                 className={`rounded-full h-14 w-14 ${isRecording ? "bg-red-500 hover:bg-red-600 border-red-500" : ""}`}
                 onClick={handleMicPress}
                 disabled={isProcessing}
-                title={isRecording ? "Stop recording" : "Start recording"}
+                title={isRecording ? "Stop & send" : "Start recording"}
               >
                 {isRecording ? <MicOff className="h-6 w-6 text-white" /> : <Mic className="h-6 w-6" />}
               </Button>
@@ -310,7 +344,11 @@ export function VoiceTestModal({ open, onOpenChange, initialAgent }: VoiceTestMo
             </div>
 
             <p className="text-xs text-muted-foreground text-center">
-              {isRecording ? "Recording… tap mic to send" : isProcessing ? "Agent is responding…" : "Tap mic to speak"}
+              {isRecording
+                ? "Recording… tap mic again to send"
+                : isProcessing
+                ? "Agent is responding…"
+                : "Tap mic to speak"}
             </p>
           </div>
         )}
@@ -321,7 +359,7 @@ export function VoiceTestModal({ open, onOpenChange, initialAgent }: VoiceTestMo
 
 function Waveform({ active }: { active: boolean }) {
   return (
-    <div className="flex items-center justify-center gap-1 h-10">
+    <div className="flex items-center justify-center gap-1 h-10 flex-1">
       {[...Array(5)].map((_, i) => (
         <motion.div
           key={i}
