@@ -2,7 +2,6 @@ import { Router, type IRouter, type Request, type Response } from "express";
 import { db, knowledgeCollections, knowledgeDocuments, knowledgeChunks } from "@workspace/db";
 import { eq, inArray } from "drizzle-orm";
 import { z } from "zod";
-import { openai } from "@workspace/integrations-openai-ai-server/audio";
 
 const router: IRouter = Router();
 
@@ -21,12 +20,38 @@ function chunkText(text: string): string[] {
   return chunks.filter((c) => c.length > 20);
 }
 
-async function embedTexts(texts: string[]): Promise<number[][]> {
-  const res = await openai.embeddings.create({
-    model: "text-embedding-3-small",
-    input: texts,
-  });
-  return res.data.map((d) => d.embedding);
+function tokenize(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/[^\w\s]/g, " ")
+    .split(/\s+/)
+    .filter((t) => t.length > 1);
+}
+
+function bm25Score(
+  queryTokens: string[],
+  docTokens: string[],
+  docFreqs: Map<string, number>,
+  numDocs: number,
+  avgDocLen: number,
+  k1 = 1.5,
+  b = 0.75
+): number {
+  const docLen = docTokens.length;
+  const tf = new Map<string, number>();
+  for (const t of docTokens) tf.set(t, (tf.get(t) ?? 0) + 1);
+
+  let score = 0;
+  for (const term of new Set(queryTokens)) {
+    const df = docFreqs.get(term) ?? 0;
+    if (df === 0) continue;
+    const idf = Math.log((numDocs - df + 0.5) / (df + 0.5) + 1);
+    const termFreq = tf.get(term) ?? 0;
+    const numerator = termFreq * (k1 + 1);
+    const denominator = termFreq + k1 * (1 - b + b * (docLen / avgDocLen));
+    score += idf * (numerator / denominator);
+  }
+  return score;
 }
 
 export async function retrieveRelevantChunks(
@@ -36,8 +61,6 @@ export async function retrieveRelevantChunks(
 ): Promise<string[]> {
   if (collectionIds.length === 0) return [];
 
-  const [queryEmbedding] = await embedTexts([query]);
-
   const chunks = await db
     .select()
     .from(knowledgeChunks)
@@ -45,22 +68,23 @@ export async function retrieveRelevantChunks(
 
   if (chunks.length === 0) return [];
 
-  const cosineSimilarity = (a: number[], b: number[]): number => {
-    let dot = 0;
-    let normA = 0;
-    let normB = 0;
-    for (let i = 0; i < a.length; i++) {
-      dot += a[i] * b[i];
-      normA += a[i] * a[i];
-      normB += b[i] * b[i];
-    }
-    const denom = Math.sqrt(normA) * Math.sqrt(normB);
-    return denom === 0 ? 0 : dot / denom;
-  };
+  const queryTokens = tokenize(query);
+  if (queryTokens.length === 0) return chunks.slice(0, topK).map((c) => c.chunkText);
 
-  const scored = chunks.map((chunk) => ({
+  const tokenizedDocs = chunks.map((c) => tokenize(c.chunkText));
+  const numDocs = chunks.length;
+  const avgDocLen = tokenizedDocs.reduce((sum, d) => sum + d.length, 0) / numDocs;
+
+  const docFreqs = new Map<string, number>();
+  for (const tokens of tokenizedDocs) {
+    for (const term of new Set(tokens)) {
+      docFreqs.set(term, (docFreqs.get(term) ?? 0) + 1);
+    }
+  }
+
+  const scored = chunks.map((chunk, i) => ({
     text: chunk.chunkText,
-    score: cosineSimilarity(queryEmbedding, chunk.embedding),
+    score: bm25Score(queryTokens, tokenizedDocs[i], docFreqs, numDocs, avgDocLen),
   }));
 
   scored.sort((a, b) => b.score - a.score);
@@ -136,13 +160,12 @@ router.post("/knowledge/collections/:id/documents", async (req: Request, res: Re
 
   const chunks = chunkText(body.data.content);
   if (chunks.length > 0) {
-    const embeddings = await embedTexts(chunks);
     const rows = chunks.map((text, i) => ({
       documentId: doc.id,
       collectionId,
       chunkText: text,
       chunkIndex: i,
-      embedding: embeddings[i],
+      embedding: [] as number[],
     }));
     await db.insert(knowledgeChunks).values(rows);
   }
